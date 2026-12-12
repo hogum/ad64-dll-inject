@@ -11,5 +11,6 @@
 #include <iterator>
 #include <vector>
 #include <random>
+#include <ctime>
 using std::string;
 

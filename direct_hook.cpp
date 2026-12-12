@@ -66,6 +66,7 @@ bool direct_hook(const void* target, const void* hook, void** old_func) {
 	constexpr size_t reserved_code_size = 32;
 	constexpr size_t exec_size = 64;
 	uint8_t* const trampo0 = (uint8_t*) exec_alloc(exec_size);
+	if (!trampo0) return false;
 	memset(trampo0, 0x90, reserved_code_size);
 
 	auto trampo = trampo0;
@@ -75,7 +76,7 @@ bool direct_hook(const void* target, const void* hook, void** old_func) {
 	for ( ; t < te;) {
 		uint32_t flg = 0;
 		int len = get_instruction_length(t, &flg);
-		if (len < 0) break;
+		if (len <= 0 || (flg & (ILF_INVALID | ILF_PC_RELA))) break;
 
 		if ((t[0] & 0xf0) == 0x70 || t[0] == 0xeb) {
 			// assume jumps out the need hook area.

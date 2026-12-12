@@ -1,0 +1,24 @@
+name: Build x64 DLL
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Release x64
+        run: msbuild aida64_hook.sln /m /p:Configuration=Release /p:Platform=x64
+
+      - name: Upload winmm.dll artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: winmm-x64
+          path: x64/Release/winmm.dll

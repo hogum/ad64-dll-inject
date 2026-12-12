@@ -1,4 +1,4 @@
-﻿// dllmain.cpp : Defines the entry point for the DLL application.
+// dllmain.cpp : Defines the entry point for the DLL application.
 #include "pch.h"
 #include "directhook.h"
 #include "keygen.h"
@@ -10,7 +10,7 @@ namespace {
 		if (!len) return nullptr;
 		for (const char* p = ps; p < pse; ++p) {
 			if (p + len > pse) break;
-			if (strnicmp(p, pt, len) == 0) return p;
+			if (_strnicmp(p, pt, len) == 0) return p;
 		}
 		return nullptr;
 	}
@@ -32,8 +32,9 @@ namespace {
 		DECL(IMAGE_DOS_HEADER, dosh, mod, 0);
 		DECL(IMAGE_NT_HEADERS, nth, mod, dosh->e_lfanew);
 
+		if (!nth->OptionalHeader.DataDirectory[1].VirtualAddress) return false;
 		DECL(IMAGE_IMPORT_DESCRIPTOR, des, mod, nth->OptionalHeader.DataDirectory[1].VirtualAddress);
-		DWORD sz = (nth->OptionalHeader.DataDirectory[1].Size) / sizeof(IMAGE_THUNK_DATA);
+		DWORD sz = (nth->OptionalHeader.DataDirectory[1].Size) / sizeof(IMAGE_IMPORT_DESCRIPTOR);
 
 		for (DWORD j = 0; j < sz && des[j].FirstThunk; ++j)
 		{
@@ -184,7 +185,7 @@ static void patch_xml(char* xml, size_t len) {
 		p2 = strchr(p2, '>');
 		if (!p2) break;
 		p2++;
-		while (isspace(*p2)) p2++;
+		while (isspace((unsigned char)*p2)) p2++;
 		size_t xlen = pse - p2;
 		memmove(p1, p2, xlen+1);
 		pse = p1 + xlen;
@@ -197,6 +198,7 @@ static void patch_xml(char* xml, size_t len) {
 #else
 void (*trampo_LStrFromPChar)(void* a1, char* a2, uint16_t codepage);
 void hook_LStrFromPChar(void* a1, char* a2, uint16_t codepage) {
+	if (!a2) return trampo_LStrFromPChar(a1, a2, codepage);
 	uint8_t* pc = (uint8_t*)a2;
 	if (pc[0] == 0xef && pc[1] == 0xbb && pc[2] == 0xbf) {
 		pc += 3;
@@ -212,7 +214,9 @@ void hook_LStrFromPChar(void* a1, char* a2, uint16_t codepage) {
 static bool hookFunc();
 namespace upxed {
 	static FARPROC WINAPI MyGetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
-		if (strcmp(lpProcName, "GetKeyboardType") == 0) {
+		static bool hooked = false;
+		if (!hooked && !IS_INTRESOURCE(lpProcName) && strcmp(lpProcName, "GetKeyboardType") == 0) {
+			hooked = true;
 			hookFunc();
 		}
 		return GetProcAddress(hModule, lpProcName);
@@ -283,7 +287,7 @@ static bool hookFunc() {
 	size_t data_size = 0;
 
 	for (int i = 0; i < nth->FileHeader.NumberOfSections; i++, sec++) {
-		if (is_code((char*)sec->Name)) {
+		if (!n_funcs && is_code((char*)sec->Name)) {
 			auto start = mod + sec->VirtualAddress;
 			auto size = sec->Misc.VirtualSize;
 			n_funcs = find_binary(start, size, cfg::ptn_LStrFromPChar.data(),
@@ -337,10 +341,15 @@ struct funcdesc_t {
 extern "C" void __fastcall fake_dll_resolve(funcdesc_t* tgt, intptr_t* paddr)
 {
 	static auto mod = []() -> HMODULE {
-		const char* g_dll = "C:\\Windows\\System32\\winmm.dll";
-		HMODULE mod = GetModuleHandleA(g_dll);
-		if (mod == 0) mod = LoadLibraryA(g_dll);
+		char path[MAX_PATH]{};
+		UINT len = GetSystemDirectoryA(path, _countof(path));
+		if (len == 0 || len + sizeof("\\winmm.dll") > _countof(path)) {
+			return LoadLibraryA("C:\\Windows\\System32\\winmm.dll");
+		}
+		strcat_s(path, "\\winmm.dll");
+		HMODULE mod = GetModuleHandleA(path);
+		if (mod == 0) mod = LoadLibraryA(path);
 		return mod;
 	}();
-	*paddr = tgt->addr = (intptr_t)GetProcAddress(mod, tgt->name);
+	*paddr = tgt->addr = mod ? (intptr_t)GetProcAddress(mod, tgt->name) : 0;
 }
